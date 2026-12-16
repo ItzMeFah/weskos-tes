@@ -217,12 +217,14 @@ export default function BackofficePanel() {
   const [busy, setBusy] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState(() => JSON.stringify(DEFAULT_HOME_CONTENT));
   const [editorMode, setEditorMode] = useState<"manual" | "visual">("manual");
+  const [visualTextEditing, setVisualTextEditing] = useState(false);
   const [draggedSection, setDraggedSection] = useState<HomeSection | null>(null);
   const [previewMode, setPreviewMode] = useState<"desktop" | "mobile">("desktop");
   const [activeTab, setActiveTab] = useState<EditorTab>("hero");
   const [localPreview, setLocalPreview] = useState(false);
   const [officeSession, setOfficeSession] = useState(false);
   const visualFrame = useRef<HTMLIFrameElement>(null);
+  const flushDraft = useRef<(() => void) | null>(null);
   const contentRef = useRef<HomeContent>(DEFAULT_HOME_CONTENT);
   const devToken = useRef<string | null>(null);
   const draftToastShown = useRef(false);
@@ -277,7 +279,6 @@ export default function BackofficePanel() {
         if (officeResponse.ok) {
           if (!active) return;
           setOfficeSession(true);
-          setStatus("admin");
           await loadContent();
           return;
         }
@@ -287,7 +288,15 @@ export default function BackofficePanel() {
         devToken.current = data.session?.access_token ?? null;
         if (data.session?.user.id) await checkUser(data.session.user.id);
         else { setStatus("signed-out"); router.replace("/backoffice"); }
-        const result = supabase.auth.onAuthStateChange((_event, session) => { devToken.current = session?.access_token ?? null; void checkUser(session?.user.id); });
+        let currentUserId = data.session?.user.id;
+        const result = supabase.auth.onAuthStateChange((_event, session) => {
+          devToken.current = session?.access_token ?? null;
+          const nextUserId = session?.user.id;
+          // Token refreshes must not reload the saved homepage over an open draft.
+          if (nextUserId === currentUserId) return;
+          currentUserId = nextUserId;
+          window.setTimeout(() => { if (active) void checkUser(nextUserId); }, 0);
+        });
         unsubscribe = () => result.data.subscription.unsubscribe();
       } catch {
         setMessage("Could not connect to the backoffice. Check the server configuration.");
@@ -314,9 +323,17 @@ export default function BackofficePanel() {
 
   async function saveContent() {
     setBusy(true); setMessage("");
+    if (editorMode === "visual" && visualFrame.current?.contentWindow) {
+      await new Promise<void>((resolve) => {
+        const timeout = window.setTimeout(() => { flushDraft.current = null; resolve(); }, 1500);
+        flushDraft.current = () => { window.clearTimeout(timeout); flushDraft.current = null; resolve(); };
+        visualFrame.current?.contentWindow?.postMessage({ type: "weskos-flush-draft" }, window.location.origin);
+      });
+    }
+    const snapshotContent = contentRef.current;
     if (localPreview) {
       try {
-        const snapshot = JSON.stringify(content);
+        const snapshot = JSON.stringify(snapshotContent);
         window.localStorage.setItem(LOCAL_PREVIEW_KEY, snapshot);
         setSavedSnapshot(snapshot);
         setMessage("Saved in this browser only. Supabase was not changed.");
@@ -330,10 +347,10 @@ export default function BackofficePanel() {
       return;
     }
     try {
-      const response = await authorizedFetch("/api/backoffice/content", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }) });
+      const response = await authorizedFetch("/api/backoffice/content", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: snapshotContent }) });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error || "Could not save homepage.");
-      const snapshot = JSON.stringify(content);
+      const snapshot = JSON.stringify(snapshotContent);
       setSavedSnapshot(snapshot);
       setMessage("Homepage saved.");
       draftToastShown.current = false;
@@ -376,13 +393,14 @@ export default function BackofficePanel() {
         photoUrl = result.url;
       }
       suppressDraftToast.current = true;
-      if (area === "hero") update("heroImages", index === undefined ? [...content.heroImages, photoUrl] : content.heroImages.map((photo, i) => i === index ? photoUrl : photo));
-      else if (area === "gallery") updatePhoto("gallery", index === undefined ? [...content.photos.gallery, photoUrl] : content.photos.gallery.map((photo, i) => i === index ? photoUrl : photo));
-      else if (area === "coastAndLocation") {
-        const photos = content.photos.coastAndLocation ?? [];
-        updatePhoto("coastAndLocation", index === undefined ? [...photos, photoUrl] : photos.map((photo, i) => i === index ? photoUrl : photo));
-      }
-      else updatePhoto(area, photoUrl);
+      const current = contentRef.current;
+      const replaceOrAppend = (photos: string[]) => index === undefined ? [...photos, photoUrl] : photos.map((photo, i) => i === index ? photoUrl : photo);
+      const next = area === "hero" ? { ...current, heroImages: replaceOrAppend(current.heroImages) }
+        : area === "gallery" || area === "coastAndLocation" ? { ...current, photos: { ...current.photos, [area]: replaceOrAppend(current.photos[area] ?? []) } }
+          : { ...current, photos: { ...current.photos, [area]: photoUrl } };
+      contentRef.current = next;
+      setContent(next);
+      visualFrame.current?.contentWindow?.postMessage({ type: "weskos-admin-preview", content: next }, window.location.origin);
       suppressDraftToast.current = false;
       setMessage(localPreview ? "Photo added to local preview. Save homepage to keep it in this browser." : "Photo updated. Save homepage to publish your changes.");
       showBackofficeToast(localPreview ? "Photo added to the local draft." : "Photo uploaded. Save the homepage to publish it.", "success");
@@ -486,7 +504,7 @@ export default function BackofficePanel() {
   const multilineCopyFields = new Set<CopyTextKey>(["servicesLead", "footerBrandText"]);
   const isDirty = JSON.stringify(content) !== savedSnapshot;
   const sendPreviewDraft = () => {
-    const draft = { type: "weskos-admin-preview", content };
+    const draft = { type: "weskos-admin-preview", content: contentRef.current };
     visualFrame.current?.contentWindow?.postMessage(draft, window.location.origin);
   };
 
@@ -508,10 +526,15 @@ export default function BackofficePanel() {
   useEffect(() => {
     const receiveVisualEdit = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== visualFrame.current?.contentWindow) return;
+      if (event.data?.type === "weskos-preview-ready") { sendPreviewDraft(); return; }
+      if (event.data?.type === "weskos-editing") { setVisualTextEditing(Boolean(event.data.editing)); return; }
+      if (event.data?.type === "weskos-draft-flushed") { flushDraft.current?.(); return; }
       if (event.data?.type === "weskos-visual-edit" && typeof event.data.field === "string" && typeof event.data.value === "string") {
         notifyDraftEdit();
         setMessage("");
-        setContent((current) => setContentAtPath(current, event.data.field, event.data.value));
+        const next = setContentAtPath(contentRef.current, event.data.field, event.data.value);
+        contentRef.current = next;
+        setContent(next);
       }
       const droppedFile = event.data?.file;
       if (event.data?.type === "weskos-visual-photo-drop" && droppedFile && typeof droppedFile.type === "string" && typeof droppedFile.arrayBuffer === "function" && typeof event.data.area === "string") {
@@ -557,11 +580,24 @@ export default function BackofficePanel() {
       </div>
     </div>}
     {activeTab === "copy" && <div className="admin-editor admin-copy-editor"><div className="editor-title"><span>03</span><div><h2>All landing page text</h2><p>These fields are saved in Supabase and shown on the live homepage after saving.</p></div></div>
+      <details className="admin-copy-group" open><summary>Footer columns and links</summary>
+        {content.footerColumns.map((column, columnIndex) => <div className="admin-service-fields" key={columnIndex}>
+          <label>Column title<input value={column.title} onChange={(event) => update("footerColumns", content.footerColumns.map((item, i) => i === columnIndex ? { ...item, title: event.target.value } : item))}/></label>
+          {column.links.map((link, linkIndex) => <div className="admin-copy-grid" key={linkIndex}>
+            <label>Link text<input value={link.label} onChange={(event) => update("footerColumns", content.footerColumns.map((item, i) => i === columnIndex ? { ...item, links: item.links.map((entry, j) => j === linkIndex ? { ...entry, label: event.target.value } : entry) } : item))}/></label>
+            <label>Link URL<input value={link.href} onChange={(event) => update("footerColumns", content.footerColumns.map((item, i) => i === columnIndex ? { ...item, links: item.links.map((entry, j) => j === linkIndex ? { ...entry, href: event.target.value } : entry) } : item))}/></label>
+            <button type="button" onClick={() => update("footerColumns", content.footerColumns.map((item, i) => i === columnIndex ? { ...item, links: item.links.filter((_, j) => j !== linkIndex) } : item))}>Remove link</button>
+          </div>)}
+          <button type="button" onClick={() => update("footerColumns", content.footerColumns.map((item, i) => i === columnIndex ? { ...item, links: [...item.links, { label: "New link", href: "/" }] } : item))}>Add link</button>
+          <button type="button" onClick={() => update("footerColumns", content.footerColumns.filter((_, i) => i !== columnIndex))}>Remove column</button>
+        </div>)}
+        <button type="button" onClick={() => update("footerColumns", [...content.footerColumns, { title: "New column", links: [] }])}>Add column</button>
+      </details>
       {copyFieldGroups.map((group) => <details className="admin-copy-group" key={group.title} open={group.title === "Navigation & header"}><summary>{group.title}</summary><div className="admin-copy-grid">{group.fields.map(([field, label]) => <label key={field}>{label}{multilineCopyFields.has(field) ? <textarea rows={3} value={content.copy[field]} onChange={(event) => updateCopy(field, event.target.value)}/> : <input value={content.copy[field]} onChange={(event) => updateCopy(field, event.target.value)}/>}</label>)}</div>{group.title === "Feature image & map" && <div className="admin-copy-grid admin-copy-stamp">{content.copy.manifestoStamp.map((line, index) => <label key={index}>Feature stamp line {index + 1}<input value={line} onChange={(event) => updateManifestoStamp(index, event.target.value)}/></label>)}</div>}</details>)}
     </div>}
     {activeTab === "story" && <div className="admin-editor"><div className="editor-title"><span>04</span><div><h2>Our story</h2><p>Keep the introduction short and personal.</p></div></div><label>Section headline<input value={content.introTitle} onChange={(event) => update("introTitle", event.target.value)}/></label><label>Section description<textarea rows={4} value={content.introBody} onChange={(event) => update("introBody", event.target.value)}/></label></div>}
     {activeTab === "services" && <div className="admin-editor"><div className="editor-title"><span>05</span><div><h2>Services</h2><p>Change the category, title, and description shown on the homepage.</p></div></div>
-      {content.services.map((service, index) => <div className="admin-service-fields" key={`service-${index}`}><b>{String(index + 1).padStart(2, "0")} · Service</b><label>Category<input value={service.category} onChange={(event) => updateService(index, "category", event.target.value)}/></label><label>Title<input value={service.title} onChange={(event) => updateService(index, "title", event.target.value)}/></label><label>Description<textarea rows={3} value={service.description} onChange={(event) => updateService(index, "description", event.target.value)}/></label></div>)}
+      {content.services.map((service, index) => <div className="admin-service-fields" key={`service-${index}`}><b>{String(index + 1).padStart(2, "0")} · Service</b><label>Category<input value={service.category} onChange={(event) => updateService(index, "category", event.target.value)}/></label><label>Title<input value={service.title} onChange={(event) => updateService(index, "title", event.target.value)}/></label><label>Footer link text<input value={content.footerServiceLabels[index] ?? service.title} onChange={(event) => update("footerServiceLabels", content.footerServiceLabels.map((label, i) => i === index ? event.target.value : label))}/></label><label>Description<textarea rows={3} value={service.description} onChange={(event) => updateService(index, "description", event.target.value)}/></label></div>)}
     </div>}
     {activeTab === "contact" && <div className="admin-editor"><div className="editor-title"><span>06</span><div><h2>Contact & calls to action</h2><p>Update contact details and the closing messages on the homepage.</p></div></div>
       <div className="admin-contact-grid"><label>WhatsApp number<input value={content.contact.phone} onChange={(event) => updateContact("phone", event.target.value)}/></label><label>Contact email<input type="email" value={content.contact.email} onChange={(event) => updateContact("email", event.target.value)}/></label><label>Instagram username<input value={content.contact.instagram} onChange={(event) => updateContact("instagram", event.target.value)}/></label><label>Address<input value={content.contact.address} onChange={(event) => updateContact("address", event.target.value)}/></label></div>
@@ -572,7 +608,7 @@ export default function BackofficePanel() {
     {editorMode === "visual" && <div className="visual-editor-shell">
       <aside className="visual-section-panel">
         <h2>Page sections</h2>
-        <p>Drag to change their order. Double-click page text to edit it.</p>
+        <p>Drag to reorder sections. Click text or logos to edit. Double-click links to open them in a new tab.</p>
         <div className="visual-section-list">{content.sectionOrder.map((section, index) => <div key={section} className={`visual-section-row ${draggedSection === section ? "is-dragging" : ""}`} draggable onDragStart={(event) => { setDraggedSection(section); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", section); }} onDragEnd={() => setDraggedSection(null)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const dragged = event.dataTransfer.getData("text/plain") as HomeSection; const from = content.sectionOrder.indexOf(dragged); if (from >= 0) moveSection(from, index); setDraggedSection(null); }}><button type="button" aria-label={`Drag ${SECTION_LABELS[section]}`}>⠿ &nbsp;{SECTION_LABELS[section]}</button><span className="visual-section-actions"><button type="button" aria-label={`Move ${SECTION_LABELS[section]} up`} disabled={index === 0} onClick={() => moveSection(index, index - 1)}>↑</button><button type="button" aria-label={`Move ${SECTION_LABELS[section]} down`} disabled={index === content.sectionOrder.length - 1} onClick={() => moveSection(index, index + 1)}>↓</button></span></div>)}</div>
         <details className="visual-control-group" open>
           <summary>Hero rotation</summary>
@@ -595,7 +631,7 @@ export default function BackofficePanel() {
         <div className={`visual-frame-wrap visual-frame-${previewMode}`}><iframe ref={visualFrame} src="/?admin-preview=1&visual-edit=1" title="Visual homepage editor" onLoad={sendPreviewDraft}/></div>
       </section>
     </div>}
-    <div className="admin-savebar"><p role="status">{message || (isDirty ? "Unsaved changes" : "All changes saved.")}</p><button className="admin-button" onClick={saveContent} disabled={busy || !isDirty}>{busy ? "Saving…" : "Save homepage"}</button></div>
+    <div className="admin-savebar"><p role="status">{message || (visualTextEditing ? "Editing text. Press Enter or click outside to apply." : isDirty ? "Unsaved changes" : "All changes saved.")}</p><button className="admin-button" onClick={saveContent} disabled={busy || (!isDirty && !visualTextEditing)}>{busy ? "Saving…" : "Save homepage"}</button></div>
     {pendingCrop && <PhotoCropDialog file={pendingCrop.file} area={pendingCrop.area} onCancel={() => setPendingCrop(null)} onConfirm={(croppedFile) => { const { area, index } = pendingCrop; setPendingCrop(null); if (area === "logo" || area === "footerLogo") void saveLogo(croppedFile, area); else void savePhoto(croppedFile, area, index); }}/>}
     </section></main>;
 }

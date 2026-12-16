@@ -7,6 +7,16 @@ function changedPaths(before: unknown, after: unknown, prefix = ""): string[] {
   return [...keys].flatMap((key) => changedPaths((before as Record<string, unknown>)[key], (after as Record<string, unknown>)[key], prefix ? `${prefix}.${key}` : key)).slice(0, 200);
 }
 
+function sameJson(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const a = left as Record<string, unknown>;
+  const b = right as Record<string, unknown>;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameJson(a[key], b[key]));
+}
+
 export async function GET(request: Request) {
   const actor = await getActor(request);
   if (!actor) return jsonError("Sign in to the backoffice first.", 401);
@@ -26,6 +36,10 @@ export async function PUT(request: Request) {
     const updatedAt = new Date().toISOString();
     const { error } = await db.from("site_content").upsert({ id: "home", content, updated_at: updatedAt });
     if (error) return jsonError(`Could not save homepage: ${error.message}`, 500);
+    const { data: saved, error: readError } = await db.from("site_content").select("content, updated_at").eq("id", "home").single();
+    if (readError || !saved || !sameJson(saved.content, content)) {
+      return jsonError("Homepage was written but could not be confirmed. Reload before saving again.", 500);
+    }
     const fields = changedPaths(existing?.content ?? {}, content);
     await addAudit(actor, "homepage_saved", { fields });
     return Response.json({ ok: true, updatedAt });

@@ -20,6 +20,8 @@ export type HomeContent = {
   introTitle: string;
   introBody: string;
   services: { category: string; title: string; description: string }[];
+  footerServiceLabels: string[];
+  footerColumns: { title: string; links: { label: string; href: string }[] }[];
   manifesto: { eyebrow: string; title: string; body: string; buttonText: string };
   contact: {
     phone: string;
@@ -51,6 +53,12 @@ export type HomeContent = {
 };
 
 export const HOME_CONTENT_KEY = "home";
+
+// The original square asset has an opaque background. Use its transparent
+// counterpart whenever an older saved homepage references the stock logo.
+export function logoImageSource(src: string): string {
+  return src === "/images/weskos-logo.webp" ? "/images/weskos-logo-transparent.webp" : src;
+}
 
 export const HERO_LANDSCAPE_IMAGES = [
   "/images/krui-bukit-barisan.webp",
@@ -111,6 +119,15 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
     { category: "PROPERTY", title: "Property acquisition", description: "Local support as you explore a property purchase and work through the applicable legal process." },
     { category: "LEGAL SUPPORT", title: "Legal solutions & disputes", description: "Get help understanding business or property matters and the possible next steps for your situation." },
   ],
+  footerServiceLabels: ["Company formation & PT PMA", "Business permits", "Visa extensions", "Property due diligence", "Property acquisition", "Legal solutions & disputes"],
+  footerColumns: [{ title: "Services", links: [
+    { label: "Company formation & PT PMA", href: "/services/company-formation" },
+    { label: "Business permits", href: "/services/business-permits" },
+    { label: "Visa extensions", href: "/services/visa-immigration" },
+    { label: "Property due diligence", href: "/services/property-due-diligence" },
+    { label: "Property acquisition", href: "/services/property-acquisition" },
+    { label: "Legal solutions & disputes", href: "/services/legal-consulting" },
+  ] }],
   manifesto: {
     eyebrow: "LOCAL KNOWLEDGE, PERSONAL GUIDANCE",
     title: "Understand the process.\nMove forward with confidence.",
@@ -173,16 +190,11 @@ export function normalizeHomeContent(value: Partial<HomeContent> | null | undefi
     sectionOrder: [...requestedSections, ...validSections.filter((section) => !requestedSections.includes(section))],
     // Move the original surf-first defaults forward while preserving any copy
     // the Weskos team has already customized in Supabase.
-    heroTitle: ["Ride the coast.", "Build in Krui.", "Build with confidence."].includes(value?.heroTitle ?? "") ? DEFAULT_HOME_CONTENT.heroTitle : value?.heroTitle ?? DEFAULT_HOME_CONTENT.heroTitle,
-    heroLead: value?.heroLead?.startsWith("A home for boardriders on the edge of Sumatra.") || value?.heroLead?.startsWith("Local guidance for business setup, stay permits, and property matters") || value?.heroLead?.startsWith("Legal and licensing support for local businesses") || value?.heroLead?.startsWith("Weskos Legal Co. helps Indonesian and foreign clients") ? DEFAULT_HOME_CONTENT.heroLead : value?.heroLead ?? DEFAULT_HOME_CONTENT.heroLead,
-    introTitle: ["Made for life on the coast.", "Good decisions start with local knowledge.", "One local partner for business, property, and permits.", "Legal support for doing business in Indonesia."].includes(value?.introTitle ?? "") ? DEFAULT_HOME_CONTENT.introTitle : value?.introTitle ?? DEFAULT_HOME_CONTENT.introTitle,
-    introBody: value?.introBody?.startsWith("Weskos is a local home for surf culture in Krui.") || value?.introBody?.startsWith("From business setup and stay permits to land due diligence") || value?.introBody?.startsWith("Weskos Legal Co. supports Indonesian clients and foreign nationals") || value?.introBody?.startsWith("From setting up a local company or PT PMA") ? DEFAULT_HOME_CONTENT.introBody : value?.introBody ?? DEFAULT_HOME_CONTENT.introBody,
-    heroPhrases: Array.isArray(value?.heroPhrases) && value.heroPhrases.length && ![
-      ["Live the culture.", "Find your line in Krui.", "Chase the southern swell.", "Salt air, local spirit."],
-      ["Start your business with clarity.", "Make your next move with confidence.", "Know the land before you sign.", "Find your footing in Indonesia."],
-      ["Set up your company with clarity.", "Navigate property with local guidance.", "Handle permits with confidence.", "Plan your visa extension."],
-      ["Set up your PT PMA with clarity.", "Make your business legal in Indonesia.", "Explore property with local guidance.", "Extend your stay with confidence."],
-    ].some((legacy) => value.heroPhrases!.length === legacy.length && value.heroPhrases!.every((phrase, index) => phrase === legacy[index])) ? value.heroPhrases : DEFAULT_HOME_CONTENT.heroPhrases,
+    heroTitle: value?.heroTitle ?? DEFAULT_HOME_CONTENT.heroTitle,
+    heroLead: value?.heroLead ?? DEFAULT_HOME_CONTENT.heroLead,
+    introTitle: value?.introTitle ?? DEFAULT_HOME_CONTENT.introTitle,
+    introBody: value?.introBody ?? DEFAULT_HOME_CONTENT.introBody,
+    heroPhrases: Array.isArray(value?.heroPhrases) && value.heroPhrases.length && value.heroPhrases.every((phrase) => typeof phrase === "string") ? value.heroPhrases : DEFAULT_HOME_CONTENT.heroPhrases,
     heroImages: configuredHeroImages,
     heroSlideIntervalSeconds: seconds(value?.heroSlideIntervalSeconds, DEFAULT_HOME_CONTENT.heroSlideIntervalSeconds, 3, 120),
     heroPhraseIntervalSeconds: seconds(value?.heroPhraseIntervalSeconds, DEFAULT_HOME_CONTENT.heroPhraseIntervalSeconds, 1, 60),
@@ -210,6 +222,12 @@ export function normalizeHomeContent(value: Partial<HomeContent> | null | undefi
       ...service,
       ...(Array.isArray(value?.services) ? value.services[index] : undefined),
     })),
+    footerServiceLabels: DEFAULT_HOME_CONTENT.services.map((service, index) =>
+      typeof value?.footerServiceLabels?.[index] === "string" ? value.footerServiceLabels[index] : value?.services?.[index]?.title ?? service.title),
+    footerColumns: Array.isArray(value?.footerColumns) ? value.footerColumns.filter((column) => column && typeof column.title === "string" && Array.isArray(column.links)).map((column) => ({
+      title: column.title,
+      links: column.links.filter((link) => link && typeof link.label === "string" && typeof link.href === "string"),
+    })) : [{ title: value?.copy?.footerServicesHeading ?? DEFAULT_HOME_CONTENT.copy.footerServicesHeading, links: DEFAULT_HOME_CONTENT.footerColumns[0].links.map((link, index) => ({ ...link, label: value?.footerServiceLabels?.[index] ?? value?.services?.[index]?.title ?? link.label })) }],
     manifesto: { ...DEFAULT_HOME_CONTENT.manifesto, ...value?.manifesto },
     contact: { ...DEFAULT_HOME_CONTENT.contact, ...value?.contact },
     copy: {

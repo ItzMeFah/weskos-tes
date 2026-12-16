@@ -8,6 +8,17 @@ const Arrow = () => <span aria-hidden="true">↓</span>;
 export default function HomeHero({ content }: { content: HomeContent }) {
   const [heroIndex, setHeroIndex] = useState(0);
   const [phraseIndex, setPhraseIndex] = useState(0);
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    const start = () => setEditing(true);
+    const end = () => setEditing(false);
+    window.addEventListener("weskos-edit-start", start);
+    window.addEventListener("weskos-edit-end", end);
+    return () => {
+      window.removeEventListener("weskos-edit-start", start);
+      window.removeEventListener("weskos-edit-end", end);
+    };
+  }, []);
   const orderedImages = useMemo(() => content.heroImages.map((src, imageIndex) => ({ src, imageIndex })), [content.heroImages]);
   const heroSequence = orderedImages;
   const nextHeroIndex = heroSequence.length ? (heroIndex + 1) % heroSequence.length : 0;
@@ -29,9 +40,10 @@ export default function HomeHero({ content }: { content: HomeContent }) {
   }, [content.heroImages, content.heroSlideIntervalSeconds]);
 
   useEffect(() => {
+    if (editing) return;
     const phraseTimer = window.setInterval(() => setPhraseIndex((index) => (index + 1) % content.heroPhrases.length), content.heroPhraseIntervalSeconds * 1000);
     return () => window.clearInterval(phraseTimer);
-  }, [content.heroPhrases.length, content.heroPhraseIntervalSeconds]);
+  }, [editing, content.heroPhrases.length, content.heroPhraseIntervalSeconds]);
 
   return <section className="hero hero-carousel" id="home">
     <div className="hero-slides" aria-hidden="true">
