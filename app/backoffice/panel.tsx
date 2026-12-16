@@ -37,9 +37,9 @@ function setContentAtPath(content: HomeContent, path: string, value: string): Ho
   return replace(content, 0) as HomeContent;
 }
 
-type CropArea = PhotoArea | "logo" | "footerLogo";
+type CropArea = PhotoArea | "logo" | "footerLogo" | "pageImage";
 
-function PhotoCropDialog({ file, area, onCancel, onConfirm }: { file: File; area: CropArea; onCancel: () => void; onConfirm: (file: File) => void }) {
+function PhotoCropDialog({ file, area, pageRatio, onCancel, onConfirm }: { file: File; area: CropArea; pageRatio?: number; onCancel: () => void; onConfirm: (file: File) => void }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const activePointers = useRef(new Map<number, { x: number; y: number }>());
@@ -51,7 +51,7 @@ function PhotoCropDialog({ file, area, onCancel, onConfirm }: { file: File; area
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const isLogo = area === "logo" || area === "footerLogo";
-  const ratio = isLogo ? 4 : PHOTO_CROP_RATIOS[area];
+  const ratio = isLogo ? 4 : area === "pageImage" ? (pageRatio && pageRatio >= 0.25 && pageRatio <= 4 ? pageRatio : 1) : PHOTO_CROP_RATIOS[area];
   const coverScale = imageSize.width && imageSize.height && viewportSize.width && viewportSize.height
     ? Math.max(viewportSize.width / imageSize.width, viewportSize.height / imageSize.height) * zoom
     : 1;
@@ -212,7 +212,7 @@ export default function BackofficePanel() {
   const router = useRouter();
   const [status, setStatus] = useState<AdminStatus>("checking");
   const [content, setContent] = useState<HomeContent>(DEFAULT_HOME_CONTENT);
-  const [pendingCrop, setPendingCrop] = useState<{ file: File; area: CropArea; index?: number } | null>(null);
+  const [pendingCrop, setPendingCrop] = useState<{ file: File; area: CropArea; index?: number; path?: string; field?: string; ratio?: number } | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState(() => JSON.stringify(DEFAULT_HOME_CONTENT));
@@ -372,7 +372,7 @@ export default function BackofficePanel() {
     showBackofficeToast("Adjust the photo framing before it uploads.", "info");
   }
 
-  async function savePhoto(file: File, area: PhotoArea, index?: number) {
+  async function savePhoto(file: File, area: PhotoArea | "pageImage", index?: number, page?: { path: string; field: string }) {
     setBusy(true); setMessage("");
     try {
       const webp = file.type === "image/webp" ? file : await convertImageToWebP(file);
@@ -397,7 +397,8 @@ export default function BackofficePanel() {
       suppressDraftToast.current = true;
       const current = contentRef.current;
       const replaceOrAppend = (photos: string[]) => index === undefined ? [...photos, photoUrl] : photos.map((photo, i) => i === index ? photoUrl : photo);
-      const next = area === "hero" ? { ...current, heroImages: replaceOrAppend(current.heroImages) }
+      const next = area === "pageImage" && page ? { ...current, pageImages: { ...current.pageImages, [page.path]: { ...current.pageImages[page.path], [page.field]: photoUrl } } }
+        : area === "hero" ? { ...current, heroImages: replaceOrAppend(current.heroImages) }
         : area === "gallery" || area === "coastAndLocation" ? { ...current, photos: { ...current.photos, [area]: replaceOrAppend(current.photos[area] ?? []) } }
           : { ...current, photos: { ...current.photos, [area]: photoUrl } };
       contentRef.current = next;
@@ -544,6 +545,10 @@ export default function BackofficePanel() {
         setMessage("");
         return;
       }
+      if (event.data?.type === "weskos-page-image-pick" && event.data.file && typeof event.data.path === "string" && typeof event.data.field === "string") {
+        setPendingCrop({ file: event.data.file as File, area: "pageImage", path: event.data.path, field: event.data.field, ratio: typeof event.data.ratio === "number" ? event.data.ratio : undefined });
+        return;
+      }
       if (event.data?.type === "weskos-editing") { setVisualTextEditing(Boolean(event.data.editing)); return; }
       if (event.data?.type === "weskos-draft-flushed") { flushDraft.current?.(); return; }
       if (event.data?.type === "weskos-visual-edit" && typeof event.data.field === "string" && typeof event.data.value === "string") {
@@ -649,6 +654,6 @@ export default function BackofficePanel() {
       </section>
     </div>}
     <div className="admin-savebar"><p role="status">{message || (visualTextEditing ? "Editing text. Press Enter or click outside to apply." : isDirty ? "Unsaved changes" : "All changes saved.")}</p><button className="admin-button" onClick={saveContent} disabled={busy || (!isDirty && !visualTextEditing)}>{busy ? "Saving…" : "Save homepage"}</button></div>
-    {pendingCrop && <PhotoCropDialog file={pendingCrop.file} area={pendingCrop.area} onCancel={() => setPendingCrop(null)} onConfirm={(croppedFile) => { const { area, index } = pendingCrop; setPendingCrop(null); if (area === "logo" || area === "footerLogo") void saveLogo(croppedFile, area); else void savePhoto(croppedFile, area, index); }}/>}
+    {pendingCrop && <PhotoCropDialog file={pendingCrop.file} area={pendingCrop.area} pageRatio={pendingCrop.ratio} onCancel={() => setPendingCrop(null)} onConfirm={(croppedFile) => { const { area, index, path, field } = pendingCrop; setPendingCrop(null); if (area === "logo" || area === "footerLogo") void saveLogo(croppedFile, area); else if (area === "pageImage") { if (path && field) void savePhoto(croppedFile, area, undefined, { path, field }); } else void savePhoto(croppedFile, area, index); }}/>}
     </section></main>;
 }

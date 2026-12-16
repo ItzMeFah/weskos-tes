@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import SiteHeader from "@/app/components/SiteHeader";
 import SiteFooter from "@/app/components/SiteFooter";
 import ServiceScrollReveal from "@/app/components/ServiceScrollReveal";
-import { PageText } from "@/app/components/PageContent";
+import { PageImage, PageText } from "@/app/components/PageContent";
 
 const whatsappBase = "https://wa.me/6281511184631?text=";
 
@@ -58,7 +58,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
     <div className="service-breadcrumb" data-service-reveal="text"><a href="/"><PageText id="breadcrumbHome">Home</PageText></a><span>/</span><a href="/#services"><PageText id="breadcrumbServices">Services</PageText></a><span>/</span><PageText id="nav">{service.nav}</PageText></div>
     <section className="service-detail-hero">
       <div className="service-detail-heading" data-service-reveal="text"><p className="eyebrow"><PageText id="eyebrow">{`${service.eyebrow} · WESKOS LEGAL CO.`}</PageText></p><span className="service-detail-number">{service.number} / 06</span><h1><PageText id="title">{service.title}</PageText></h1><p><PageText id="intro">{service.intro}</PageText></p><a className="button button-dark" href={`${whatsappBase}${message}`}><PageText id="discuss">Discuss this service</PageText> <span aria-hidden="true">↗</span></a></div>
-      <div className="service-detail-image" data-service-reveal="image"><img src={service.image} alt={service.alt}/><span>LOCAL KNOWLEDGE · KRUI, SUMATRA</span></div>
+      <div className="service-detail-image" data-service-reveal="image"><PageImage id="hero" src={service.image} alt={service.alt}/><span><PageText id="imageCaption">LOCAL KNOWLEDGE · KRUI, SUMATRA</PageText></span></div>
     </section>
     <section className="service-detail-overview" id="service-overview"><div data-service-reveal="text"><p className="eyebrow"><PageText id="overviewLabel">HOW WE CAN HELP</PageText></p><h2><PageText id="sectionTitle">{service.sectionTitle}</PageText></h2></div><div className="service-detail-overview-copy" data-service-reveal="text"><p><PageText id="sectionCopy">{service.sectionCopy}</PageText></p><ul>{service.help.map((item, index) => <li key={index}><PageText id={`help-${index}`}>{item}</PageText></li>)}</ul></div></section>
     <section className="service-detail-steps"><p className="eyebrow" data-service-reveal="text"><PageText id="stepsLabel">A CLEAR PLACE TO START</PageText></p><h2 data-service-reveal="text"><PageText id="stepsTitle">We’ll take it one step at a time.</PageText></h2><div className="service-step-grid">{service.steps.map((item, index) => <article key={index} data-service-reveal="item"><span>0{index + 1}</span><h3><PageText id={`step-${index}`}>{item}</PageText></h3></article>)}</div></section>

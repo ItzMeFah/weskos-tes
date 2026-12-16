@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import type { HomeContent } from "@/lib/home-content";
 import { DEFAULT_HOME_CONTENT, normalizeHomeContent } from "@/lib/home-content";
@@ -80,11 +80,31 @@ export function PageContentProvider({ children }: { children: ReactNode }) {
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest(".visual-text-editor")) return;
       const link = target?.closest("a[href]");
+      const image = target?.closest<HTMLImageElement>("img[data-cms-page-image]");
       const text = target?.closest<HTMLElement>("[data-cms-page-field], [data-cms-field]") ?? link?.querySelector<HTMLElement>("[data-cms-page-field], [data-cms-field]");
-      if (link || text) event.preventDefault();
-      if (!text || event.detail > 1) return;
+      if (link || text || image) event.preventDefault();
+      if (image && event.detail === 1) {
+        const field = image.dataset.cmsPageImage;
+        const picker = document.createElement("input");
+        picker.type = "file";
+        picker.accept = "image/*";
+        picker.style.display = "none";
+        document.body.appendChild(picker);
+        picker.addEventListener("change", () => {
+          const file = picker.files?.[0];
+          const ratio = image.clientHeight ? image.clientWidth / image.clientHeight : 1;
+          if (file && field) window.parent.postMessage({ type: "weskos-page-image-pick", path, field, file, ratio }, window.location.origin);
+          picker.remove();
+        }, { once: true });
+        picker.addEventListener("cancel", () => picker.remove(), { once: true });
+        picker.click();
+        return;
+      }
+      if ((!text && !image) || event.detail > 1) return;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => edit(text), 320);
+      timer = window.setTimeout(() => {
+        if (text) edit(text);
+      }, 320);
     };
     const doubleClick = (event: MouseEvent) => {
       window.clearTimeout(timer);
@@ -126,4 +146,9 @@ export function PageText({ id, children }: { id: string; children: string }) {
 export function PageBody({ id, children }: { id: string; children: ReactNode }) {
   const { path, text } = useContext(PageTextContext);
   return <div data-cms-page-field={id} style={{ whiteSpace: text[path]?.[id] !== undefined ? "pre-line" : undefined }}>{text[path]?.[id] ?? children}</div>;
+}
+
+export function PageImage({ id, src, ...props }: Omit<ImgHTMLAttributes<HTMLImageElement>, "src"> & { id: string; src: string }) {
+  const { path, home } = useContext(PageTextContext);
+  return <img {...props} src={home.pageImages[path]?.[id] ?? src} data-cms-page-image={id}/>;
 }
