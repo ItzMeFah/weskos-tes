@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { DEFAULT_HOME_CONTENT, logoImageSource, type HomeContent } from "@/lib/home-content";
 import { instagramUrl, whatsappUrl } from "@/lib/contact-links";
+import { usePageHomeContent } from "@/app/components/PageContent";
 
 const serviceRoutes = ["/services/company-formation", "/services/business-permits", "/services/visa-immigration", "/services/property-due-diligence", "/services/property-acquisition", "/services/legal-consulting"];
 
@@ -14,7 +15,9 @@ function Icon({ name }: { name: "whatsapp" | "instagram" | "mail" | "moon" | "su
   return <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>;
 }
 
-export default function SiteHeader({ content = DEFAULT_HOME_CONTENT }: { content?: HomeContent }) {
+export default function SiteHeader({ content: suppliedContent }: { content?: HomeContent }) {
+  const sharedContent = usePageHomeContent();
+  const content = suppliedContent ?? sharedContent ?? DEFAULT_HOME_CONTENT;
   const [dark, setDark] = useState(false);
   const whatsapp = whatsappUrl(content.contact.phone);
   const instagram = instagramUrl(content.contact.instagram);

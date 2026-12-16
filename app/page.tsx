@@ -6,6 +6,7 @@ import SiteFooter from "@/app/components/SiteFooter";
 import HomeHero from "@/app/components/HomeHero";
 import { instagramUrl, whatsappUrl } from "@/lib/contact-links";
 import { DEFAULT_HOME_CONTENT, normalizeHomeContent, type HomeContent } from "@/lib/home-content";
+import { previewDestination } from "@/lib/visual-navigation";
 
 const map = "https://maps.app.goo.gl/4bhoLfCscugu52SW7?g_st=ipc";
 const Arrow = () => <span aria-hidden="true">↗</span>;
@@ -187,7 +188,8 @@ export default function Home() {
       if (link) {
         event.preventDefault();
         event.stopPropagation();
-        window.open(link.href, "_blank", "noopener,noreferrer");
+        const destination = previewDestination(link.href);
+        if (destination) window.parent.postMessage({ type: "weskos-preview-navigate", destination }, window.location.origin);
       }
     };
     const commitEdit = (cancel = false) => {

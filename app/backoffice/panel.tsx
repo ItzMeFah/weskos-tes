@@ -224,6 +224,8 @@ export default function BackofficePanel() {
   const [localPreview, setLocalPreview] = useState(false);
   const [officeSession, setOfficeSession] = useState(false);
   const visualFrame = useRef<HTMLIFrameElement>(null);
+  const [previewPath, setPreviewPath] = useState("/?admin-preview=1&visual-edit=1");
+  const previewHistory = useRef<string[]>([]);
   const flushDraft = useRef<(() => void) | null>(null);
   const contentRef = useRef<HomeContent>(DEFAULT_HOME_CONTENT);
   const devToken = useRef<string | null>(null);
@@ -527,6 +529,21 @@ export default function BackofficePanel() {
     const receiveVisualEdit = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== visualFrame.current?.contentWindow) return;
       if (event.data?.type === "weskos-preview-ready") { sendPreviewDraft(); return; }
+      if (event.data?.type === "weskos-preview-navigate" && typeof event.data.destination === "string") {
+        const destination = event.data.destination;
+        if (!/^\/(?:[?#]|$|(?:services\/[^/?#]+|insights(?:\/[^/?#]+)?|privacy-policy|terms-of-service|cookie-policy|photo-credits)(?:[/?#]|$))/.test(destination)) return;
+        if (destination !== previewPath) { previewHistory.current.push(previewPath); setPreviewPath(destination); }
+        return;
+      }
+      if (event.data?.type === "weskos-page-edit" && typeof event.data.path === "string" && typeof event.data.field === "string" && typeof event.data.value === "string") {
+        notifyDraftEdit();
+        const current = contentRef.current;
+        const next = { ...current, pageText: { ...current.pageText, [event.data.path]: { ...current.pageText[event.data.path], [event.data.field]: event.data.value } } };
+        contentRef.current = next;
+        setContent(next);
+        setMessage("");
+        return;
+      }
       if (event.data?.type === "weskos-editing") { setVisualTextEditing(Boolean(event.data.editing)); return; }
       if (event.data?.type === "weskos-draft-flushed") { flushDraft.current?.(); return; }
       if (event.data?.type === "weskos-visual-edit" && typeof event.data.field === "string" && typeof event.data.value === "string") {
@@ -550,7 +567,7 @@ export default function BackofficePanel() {
     };
     window.addEventListener("message", receiveVisualEdit);
     return () => window.removeEventListener("message", receiveVisualEdit);
-  }, [content, localPreview, status]);
+  }, [content, localPreview, status, previewPath]);
 
   if (status !== "admin") return <main className="backoffice-shell"><div className="backoffice-loading">Checking your backoffice session…</div></main>;
 
@@ -608,7 +625,7 @@ export default function BackofficePanel() {
     {editorMode === "visual" && <div className="visual-editor-shell">
       <aside className="visual-section-panel">
         <h2>Page sections</h2>
-        <p>Drag to reorder sections. Click text or logos to edit. Double-click links to open them in a new tab.</p>
+        <p>Drag to reorder sections. Click text or logos to edit. Double-click links to open the destination here in the editor.</p>
         <div className="visual-section-list">{content.sectionOrder.map((section, index) => <div key={section} className={`visual-section-row ${draggedSection === section ? "is-dragging" : ""}`} draggable onDragStart={(event) => { setDraggedSection(section); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", section); }} onDragEnd={() => setDraggedSection(null)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const dragged = event.dataTransfer.getData("text/plain") as HomeSection; const from = content.sectionOrder.indexOf(dragged); if (from >= 0) moveSection(from, index); setDraggedSection(null); }}><button type="button" aria-label={`Drag ${SECTION_LABELS[section]}`}>⠿ &nbsp;{SECTION_LABELS[section]}</button><span className="visual-section-actions"><button type="button" aria-label={`Move ${SECTION_LABELS[section]} up`} disabled={index === 0} onClick={() => moveSection(index, index - 1)}>↑</button><button type="button" aria-label={`Move ${SECTION_LABELS[section]} down`} disabled={index === content.sectionOrder.length - 1} onClick={() => moveSection(index, index + 1)}>↓</button></span></div>)}</div>
         <details className="visual-control-group" open>
           <summary>Hero rotation</summary>
@@ -627,8 +644,8 @@ export default function BackofficePanel() {
         <div className="visual-gallery-tools"><h3>Photo story gallery</h3><p>New photos are added to the end of the gallery.</p><label className="visual-add-photo">+ Add photo to gallery<input type="file" accept="image/*" disabled={busy} onChange={(event) => { void uploadPhoto(event.target.files?.[0], "gallery"); event.currentTarget.value = ""; }}/></label></div>
       </aside>
       <section className="visual-preview-pane" aria-label="Landing page preview">
-        <div className="visual-preview-toolbar"><strong>Landing page</strong><div role="group" aria-label="Preview size"><button type="button" aria-label="Desktop preview" aria-pressed={previewMode === "desktop"} className={previewMode === "desktop" ? "is-selected" : ""} onClick={() => setPreviewMode("desktop")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="1"/><path d="M8 21h8m-4-4v4"/></svg>Desktop</button><button type="button" aria-label="Mobile preview" aria-pressed={previewMode === "mobile"} className={previewMode === "mobile" ? "is-selected" : ""} onClick={() => setPreviewMode("mobile")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>Mobile</button></div></div>
-        <div className={`visual-frame-wrap visual-frame-${previewMode}`}><iframe ref={visualFrame} src="/?admin-preview=1&visual-edit=1" title="Visual homepage editor" onLoad={sendPreviewDraft}/></div>
+        <div className="visual-preview-toolbar"><strong><button type="button" disabled={!previewHistory.current.length} onClick={() => { const previous = previewHistory.current.pop(); if (previous) setPreviewPath(previous); }}>← Back</button> {previewPath.split(/[?#]/)[0] === "/" ? "Homepage" : previewPath.split(/[?#]/)[0]}</strong><div role="group" aria-label="Preview size"><button type="button" aria-label="Desktop preview" aria-pressed={previewMode === "desktop"} className={previewMode === "desktop" ? "is-selected" : ""} onClick={() => setPreviewMode("desktop")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="1"/><path d="M8 21h8m-4-4v4"/></svg>Desktop</button><button type="button" aria-label="Mobile preview" aria-pressed={previewMode === "mobile"} className={previewMode === "mobile" ? "is-selected" : ""} onClick={() => setPreviewMode("mobile")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>Mobile</button></div></div>
+        <div className={`visual-frame-wrap visual-frame-${previewMode}`}><iframe ref={visualFrame} src={previewPath} title="Visual website editor" onLoad={sendPreviewDraft}/></div>
       </section>
     </div>}
     <div className="admin-savebar"><p role="status">{message || (visualTextEditing ? "Editing text. Press Enter or click outside to apply." : isDirty ? "Unsaved changes" : "All changes saved.")}</p><button className="admin-button" onClick={saveContent} disabled={busy || (!isDirty && !visualTextEditing)}>{busy ? "Saving…" : "Save homepage"}</button></div>

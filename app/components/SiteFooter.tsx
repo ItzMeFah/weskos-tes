@@ -1,9 +1,14 @@
+"use client";
+
 import { DEFAULT_HOME_CONTENT, logoImageSource, type HomeContent } from "@/lib/home-content";
 import { instagramUrl, whatsappUrl } from "@/lib/contact-links";
+import { usePageHomeContent } from "@/app/components/PageContent";
 
 const directions = "https://maps.app.goo.gl/4bhoLfCscugu52SW7?g_st=ipc";
 
-export default function SiteFooter({ contact = DEFAULT_HOME_CONTENT.contact, copy = DEFAULT_HOME_CONTENT.copy, footerLogo = DEFAULT_HOME_CONTENT.footerLogo, footerColumns = DEFAULT_HOME_CONTENT.footerColumns }: Partial<Pick<HomeContent, "contact" | "copy" | "footerLogo" | "footerColumns">> = {}) {
+export default function SiteFooter(props: Partial<Pick<HomeContent, "contact" | "copy" | "footerLogo" | "footerColumns">> = {}) {
+  const home = usePageHomeContent();
+  const { contact, copy, footerLogo, footerColumns } = { ...DEFAULT_HOME_CONTENT, ...home, ...props };
   const instagram = instagramUrl(contact.instagram);
   const whatsapp = whatsappUrl(contact.phone);
   return <footer className="site-footer">

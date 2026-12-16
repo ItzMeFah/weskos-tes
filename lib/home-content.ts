@@ -1,4 +1,5 @@
 export type HomeContent = {
+  pageText: Record<string, Record<string, string>>;
   logo: string;
   footerLogo: string;
   sectionOrder: ("intro" | "services" | "photoStory" | "manifesto" | "contact")[];
@@ -91,6 +92,7 @@ function useOptimizedLocalImage(src: string): string {
 }
 
 export const DEFAULT_HOME_CONTENT: HomeContent = {
+  pageText: {},
   logo: "/images/weskos-logo.webp",
   footerLogo: "/images/weskos-logo.webp",
   sectionOrder: ["intro", "services", "photoStory", "manifesto", "contact"],
@@ -181,6 +183,7 @@ export function normalizeHomeContent(value: Partial<HomeContent> | null | undefi
   return {
     ...DEFAULT_HOME_CONTENT,
     ...contentWithoutLegacyVideo,
+    pageText: value?.pageText && typeof value.pageText === "object" && !Array.isArray(value.pageText) ? value.pageText : {},
     logo: typeof value?.logo === "string" && value.logo.trim() ? value.logo.trim() : DEFAULT_HOME_CONTENT.logo,
     footerLogo: typeof value?.footerLogo === "string" && value.footerLogo.trim()
       ? value.footerLogo.trim()

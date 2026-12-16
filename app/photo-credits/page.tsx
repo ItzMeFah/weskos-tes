@@ -1,3 +1,5 @@
+import { PageText } from "@/app/components/PageContent";
+
 export const metadata = {
   title: "Photo Credits | Weskos Legal Co.",
   description: "Credits and source information for landscape photography used on Weskos Legal Co.",
@@ -99,16 +101,16 @@ const credits = [
 export default function PhotoCredits() {
   return (
     <main className="photo-credits-page">
-      <a className="photo-credits-back" href="/">← Back to Weskos</a>
-      <p className="eyebrow">WESKOS LEGAL CO. · KRUI, SUMATRA</p>
-      <h1>Photo credits</h1>
-      <p className="photo-credits-intro">Landscape photographs featured in the home page hero. The Krui images were supplied by Weskos; other images retain their original photographer and license credits.</p>
+      <a className="photo-credits-back" href="/"><PageText id="back">← Back to Weskos</PageText></a>
+      <p className="eyebrow"><PageText id="eyebrow">WESKOS LEGAL CO. · KRUI, SUMATRA</PageText></p>
+      <h1><PageText id="title">Photo credits</PageText></h1>
+      <p className="photo-credits-intro"><PageText id="intro">Landscape photographs featured in the home page hero. The Krui images were supplied by Weskos; other images retain their original photographer and license credits.</PageText></p>
       <div className="photo-credits-list">
-        {credits.map((credit) => (
+        {credits.map((credit, index) => (
           <article className="photo-credit" key={credit.image}>
             <img src={credit.image} alt={credit.alt} />
             <div>
-              <h2>{credit.title}</h2>
+              <h2><PageText id={`credit-${index}-title`}>{credit.title}</PageText></h2>
               {credit.author && credit.source && <p>Photo by <a href={credit.source}>{credit.author}</a> · Wikimedia Commons</p>}
               {credit.license && credit.licenseName && <p>License: <a href={credit.license}>{credit.licenseName}</a></p>}
               {!credit.author && credit.source && <p>Photo provided by <a href={credit.source}>Weskos via shared Drive</a>. Optimized for web.</p>}
