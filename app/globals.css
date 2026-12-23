@@ -209,6 +209,11 @@ html[data-visual-edit="true"] [data-cms-field]{cursor:text;outline:1px dashed tr
 html[data-visual-edit="true"] [data-cms-field]:hover{outline-color:#d8e75b;background:rgba(216,231,91,.12)}
 html[data-visual-edit="true"] [data-cms-field][contenteditable="true"]{outline:2px solid #d8e75b;background:rgba(255,255,255,.16);cursor:text}
 .visual-text-editor{position:fixed;z-index:20000;display:block;resize:both;max-width:calc(100vw - 8px);padding:5px 8px;border:2px solid #a4ac24;border-radius:2px;background:#fff;color:#172326;box-shadow:0 3px 16px #0004;outline:none;letter-spacing:normal;box-sizing:border-box}
+.cms-save-actions,.cms-history li{display:flex;align-items:center;gap:12px}
+.cms-save-actions button:not(.admin-button),.cms-history button{border:1px solid #c8ccc1;background:#fff;color:#263633;padding:10px 14px;cursor:pointer}
+.cms-save-actions button:disabled,.cms-history button:disabled{opacity:.55;cursor:default}
+.cms-history ul{list-style:none;padding:0;margin:0}
+.cms-history li{justify-content:space-between;padding:12px 0;border-bottom:1px solid #e6e8df;font-size:12px}
 html[data-visual-edit="true"] [data-cms-page-image]{cursor:pointer;outline:2px dashed transparent;outline-offset:-4px}
 html[data-visual-edit="true"] [data-cms-page-image]:hover{outline-color:#d8e75b}
 html[data-visual-edit="true"] [data-cms-image-area]{cursor:copy;outline:2px dashed transparent;outline-offset:-4px;transition:outline-color .15s,filter .15s}

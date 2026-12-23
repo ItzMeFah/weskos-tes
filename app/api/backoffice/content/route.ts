@@ -1,49 +1,31 @@
 import { addAudit, getActor, getBackofficeDb, jsonError } from "@/lib/backoffice-server";
 
-function changedPaths(before: unknown, after: unknown, prefix = ""): string[] {
-  if (JSON.stringify(before) === JSON.stringify(after)) return [];
-  if (!before || !after || typeof before !== "object" || typeof after !== "object" || Array.isArray(before) || Array.isArray(after)) return [prefix || "homepage"];
-  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
-  return [...keys].flatMap((key) => changedPaths((before as Record<string, unknown>)[key], (after as Record<string, unknown>)[key], prefix ? `${prefix}.${key}` : key)).slice(0, 200);
-}
-
-function sameJson(left: unknown, right: unknown): boolean {
-  if (left === right) return true;
-  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
-  if (Array.isArray(left) !== Array.isArray(right)) return false;
-  const a = left as Record<string, unknown>;
-  const b = right as Record<string, unknown>;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameJson(a[key], b[key]));
-}
-
-export async function GET(request: Request) {
+async function action(request: Request, operation: "get" | "save" | "publish" | "restore", body: { content?: unknown; version?: unknown; revision?: unknown } = {}) {
   const actor = await getActor(request);
   if (!actor) return jsonError("Sign in to the backoffice first.", 401);
-  const { data, error } = await getBackofficeDb().from("site_content").select("content, updated_at").eq("id", "home").maybeSingle();
-  if (error) return jsonError(`Could not load homepage content: ${error.message}`, 500);
-  return Response.json({ content: data?.content ?? {}, updatedAt: data?.updated_at ?? null });
-}
-
-export async function PUT(request: Request) {
-  const actor = await getActor(request);
-  if (!actor) return jsonError("Sign in to the backoffice first.", 401);
+  if (operation !== "get" && (!Number.isSafeInteger(body.version) || Number(body.version) < 1)) return jsonError("A draft version is required.");
+  if (operation === "save" && (!body.content || typeof body.content !== "object" || Array.isArray(body.content))) return jsonError("Invalid draft.");
+  if (operation === "restore" && (!Number.isSafeInteger(body.revision) || Number(body.revision) < 1)) return jsonError("Invalid revision.");
   try {
-    const { content } = await request.json() as { content?: unknown };
-    if (!content || typeof content !== "object" || Array.isArray(content)) return jsonError("Homepage content is invalid.");
-    const db = getBackofficeDb();
-    const { data: existing } = await db.from("site_content").select("content").eq("id", "home").maybeSingle();
-    const updatedAt = new Date().toISOString();
-    const { error } = await db.from("site_content").upsert({ id: "home", content, updated_at: updatedAt });
-    if (error) return jsonError(`Could not save homepage: ${error.message}`, 500);
-    const { data: saved, error: readError } = await db.from("site_content").select("content, updated_at").eq("id", "home").single();
-    if (readError || !saved || !sameJson(saved.content, content)) {
-      return jsonError("Homepage was written but could not be confirmed. Reload before saving again.", 500);
-    }
-    const fields = changedPaths(existing?.content ?? {}, content);
-    await addAudit(actor, "homepage_saved", { fields });
-    return Response.json({ ok: true, updatedAt });
+    const { data, error } = await getBackofficeDb().rpc("cms_home_action", {
+      p_action: operation, p_content: operation === "save" ? body.content : null,
+      p_version: operation === "get" ? null : body.version,
+      p_revision: operation === "restore" ? body.revision : null, p_actor: actor.username
+    });
+    if (error) return jsonError("Could not access CMS drafts. Check the cms-drafts.sql migration. " + error.message, 500);
+    if (data?.conflict) return jsonError("Draft changed in another session. Reload to review before saving.", 409);
+    if (operation === "publish" || operation === "restore") await addAudit(actor, "homepage_" + operation, { revision: body.revision ?? null });
+    return Response.json(data, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    return jsonError(error instanceof Error ? error.message : "Could not save homepage.", 500);
+    return jsonError(error instanceof Error ? error.message : "CMS request failed.", 500);
   }
 }
+export async function GET(request: Request) { return action(request, "get"); }
+export async function POST(request: Request) {
+  try {
+    const body = await request.json() as { action?: string; content?: unknown; version?: unknown; revision?: unknown };
+    if (!["save", "publish", "restore"].includes(body.action ?? "")) return jsonError("Invalid action.");
+    return action(request, body.action as "save" | "publish" | "restore", body);
+  } catch { return jsonError("Invalid request."); }
+}
+export async function PUT() { return jsonError("Reload the backoffice to use draft and publish.", 409); }

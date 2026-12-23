@@ -8,6 +8,8 @@ import { convertImageToWebP, convertLogoToTransparentWebP } from "@/lib/image-co
 import { DEFAULT_HOME_CONTENT, HOME_CONTENT_KEY, normalizeHomeContent, type HomeContent } from "@/lib/home-content";
 
 type AdminStatus = "checking" | "not-configured" | "signed-out" | "admin" | "not-admin";
+type Revision = { id: number; published_at: string; published_by: string | null };
+type CmsResult = { content: Partial<HomeContent>; version: number; history: Revision[]; error?: string };
 type EditorTab = "hero" | "photos" | "copy" | "story" | "services" | "contact";
 type CopyTextKey = Exclude<keyof HomeContent["copy"], "manifestoStamp">;
 type PhotoArea = "hero" | "gallery" | "coastAndLocation" | "apparel" | "surfGoods" | "manifesto" | "storefront" | "boardArtwork";
@@ -197,7 +199,7 @@ function PhotoRow({ src, label, index, count, busy, onUrl, onMove, onRemove, onF
 }) {
   return <div className="media-row">
     <div className="media-row-preview">{src ? <img src={src} alt={label}/> : <span>No photo</span>}</div>
-    <div className="media-row-fields"><b>{label} · {String(index + 1).padStart(2, "0")}</b><input aria-label={`${label} image URL`} value={src} onChange={(event) => onUrl(event.target.value)} placeholder="Paste a photo URL"/><div className="media-row-actions"><label className="media-file-button">Replace photo<input type="file" accept="image/*" disabled={busy} onChange={(event) => { onFile(event.target.files?.[0]); event.currentTarget.value = ""; }}/></label><button type="button" onClick={() => onMove(-1)} disabled={busy || index === 0} aria-label="Move photo left">←</button><button type="button" onClick={() => onMove(1)} disabled={busy || index >= count - 1} aria-label="Move photo right">→</button><button type="button" className="media-remove" onClick={() => { onRemove(); showBackofficeToast("Photo removed from the homepage draft. Save homepage to publish it.", "info"); }} disabled={busy || !allowRemove}>Remove</button></div></div>
+    <div className="media-row-fields"><b>{label} · {String(index + 1).padStart(2, "0")}</b><input aria-label={`${label} image URL`} value={src} onChange={(event) => onUrl(event.target.value)} placeholder="Paste a photo URL"/><div className="media-row-actions"><label className="media-file-button">Replace photo<input type="file" accept="image/*" disabled={busy} onChange={(event) => { onFile(event.target.files?.[0]); event.currentTarget.value = ""; }}/></label><button type="button" onClick={() => onMove(-1)} disabled={busy || index === 0} aria-label="Move photo left">←</button><button type="button" onClick={() => onMove(1)} disabled={busy || index >= count - 1} aria-label="Move photo right">→</button><button type="button" className="media-remove" onClick={() => { onRemove(); showBackofficeToast("Photo removed from the homepage draft. Publish when ready.", "info"); }} disabled={busy || !allowRemove}>Remove</button></div></div>
   </div>;
 }
 
@@ -231,12 +233,18 @@ export default function BackofficePanel() {
   const devToken = useRef<string | null>(null);
   const draftToastShown = useRef(false);
   const suppressDraftToast = useRef(false);
+  const draftVersion = useRef<number | null>(null);
+  const persistedDraft = useRef("");
+  const draftQueue = useRef<Promise<void>>(Promise.resolve());
+  const [history, setHistory] = useState<Revision[]>([]);
+  const [draftStatus, setDraftStatus] = useState("Loading draft…");
+  const [conflict, setConflict] = useState(false);
   contentRef.current = content;
 
   function notifyDraftEdit() {
     if (draftToastShown.current || suppressDraftToast.current) return;
     draftToastShown.current = true;
-    showBackofficeToast("Changes added to the homepage draft. Save homepage to publish them.", "info");
+    showBackofficeToast("Changes are autosaved to the private draft.", "info");
   }
 
   async function loadContent() {
@@ -244,7 +252,13 @@ export default function BackofficePanel() {
     const result = await response.json() as { content?: Partial<HomeContent>; error?: string };
     if (!response.ok) { setMessage(result.error || "Could not load homepage content."); setStatus("not-admin"); showBackofficeToast(result.error || "Could not load homepage content.", "error"); return; }
     const normalized = normalizeHomeContent(result.content);
+    draftVersion.current = (result as CmsResult).version;
+    persistedDraft.current = JSON.stringify(result.content ?? {});
+    setHistory((result as CmsResult).history ?? []);
+    setDraftStatus("Draft saved");
+    setConflict(false);
     setContent(normalized);
+    contentRef.current = normalized;
     setSavedSnapshot(JSON.stringify(normalized));
     setStatus("admin");
   }
@@ -266,9 +280,13 @@ export default function BackofficePanel() {
         const normalized = normalizeHomeContent(stored ? JSON.parse(stored) : DEFAULT_HOME_CONTENT);
         setContent(normalized);
         setSavedSnapshot(JSON.stringify(normalized));
+        persistedDraft.current = JSON.stringify(normalized);
+        setDraftStatus("Local draft");
       } catch {
         setContent(DEFAULT_HOME_CONTENT);
         setSavedSnapshot(JSON.stringify(DEFAULT_HOME_CONTENT));
+        persistedDraft.current = JSON.stringify(DEFAULT_HOME_CONTENT);
+        setDraftStatus("Local draft");
       }
       setStatus("admin");
       return;
@@ -323,49 +341,109 @@ export default function BackofficePanel() {
     router.replace("/backoffice");
   }
 
-  async function saveContent() {
-    setBusy(true); setMessage("");
-    if (editorMode === "visual" && visualFrame.current?.contentWindow) {
-      await new Promise<void>((resolve) => {
-        const timeout = window.setTimeout(() => { flushDraft.current = null; resolve(); }, 1500);
-        flushDraft.current = () => { window.clearTimeout(timeout); flushDraft.current = null; resolve(); };
-        visualFrame.current?.contentWindow?.postMessage({ type: "weskos-flush-draft" }, window.location.origin);
-      });
-    }
-    const snapshotContent = contentRef.current;
-    if (localPreview) {
-      try {
-        const snapshot = JSON.stringify(snapshotContent);
-        window.localStorage.setItem(LOCAL_PREVIEW_KEY, snapshot);
-        setSavedSnapshot(snapshot);
-        setMessage("Saved in this browser only. Supabase was not changed.");
-        draftToastShown.current = false;
-        showBackofficeToast("Homepage saved in this browser preview.", "success");
-      } catch {
-        setMessage("Could not save this local preview in browser storage.");
-        showBackofficeToast("Could not save this local preview.", "error");
-      }
-      setBusy(false);
-      return;
-    }
-    try {
-      const response = await authorizedFetch("/api/backoffice/content", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: snapshotContent }) });
-      const result = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(result.error || "Could not save homepage.");
-      const snapshot = JSON.stringify(snapshotContent);
-      setSavedSnapshot(snapshot);
-      setMessage("Homepage saved.");
-      draftToastShown.current = false;
-      showBackofficeToast("Homepage saved successfully.", "success");
-    } catch (error) {
-      const errorText = error instanceof Error ? error.message : "Could not save homepage. Check the connection and try again.";
-      setMessage(`Could not save: ${errorText}`);
-      showBackofficeToast(`Save failed: ${errorText}`, "error");
-    } finally {
-      setBusy(false);
-    }
+  function applyCmsResult(result: CmsResult) {
+    draftVersion.current = result.version;
+    setHistory(result.history ?? []);
   }
 
+  async function cmsAction(action: "save" | "publish" | "restore", snapshot?: HomeContent, revision?: number) {
+    const response = await authorizedFetch("/api/backoffice/content", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, content: snapshot, revision, version: draftVersion.current })
+    });
+    const result = await response.json() as CmsResult;
+    if (response.status === 409) { setConflict(true); throw new Error(result.error || "Draft conflict."); }
+    if (!response.ok) throw new Error(result.error || "CMS request failed.");
+    applyCmsResult(result);
+    return result;
+  }
+
+  function enqueueDraft(snapshot: HomeContent) {
+    const serialized = JSON.stringify(snapshot);
+    const task = draftQueue.current.then(async () => {
+      if (serialized === persistedDraft.current) return;
+      if (localPreview) {
+        window.localStorage.setItem(LOCAL_PREVIEW_KEY, serialized);
+      } else {
+        if (draftVersion.current === null) throw new Error("Draft is not loaded.");
+        await cmsAction("save", snapshot);
+      }
+      persistedDraft.current = serialized;
+      setSavedSnapshot(serialized);
+      setDraftStatus("Draft saved");
+    });
+    draftQueue.current = task.catch((error: unknown) => {
+      setDraftStatus(error instanceof Error ? error.message : "Draft autosave failed.");
+    });
+    return task;
+  }
+
+  useEffect(() => {
+    if (status !== "admin" || conflict || busy || JSON.stringify(content) === persistedDraft.current) return;
+    setDraftStatus("Unsaved changes");
+    const timer = window.setTimeout(() => {
+      void enqueueDraft(contentRef.current).catch(() => {});
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [content, savedSnapshot, status, conflict, busy, localPreview]);
+
+  async function finishVisualEdit() {
+    if (editorMode !== "visual" || !visualFrame.current?.contentWindow) return;
+    await new Promise<void>((resolve) => {
+      const timeout = window.setTimeout(() => { flushDraft.current = null; resolve(); }, 1500);
+      flushDraft.current = () => { window.clearTimeout(timeout); flushDraft.current = null; resolve(); };
+      visualFrame.current?.contentWindow?.postMessage({ type: "weskos-flush-draft" }, window.location.origin);
+    });
+  }
+
+  async function saveContent() {
+    setBusy(true); setMessage("");
+    try {
+      await finishVisualEdit();
+      await enqueueDraft(contentRef.current);
+      showBackofficeToast("Draft saved.", "success");
+    } catch (error) {
+      showBackofficeToast(error instanceof Error ? error.message : "Could not save draft.", "error");
+    } finally { setBusy(false); }
+  }
+
+  async function publishContent() {
+    setBusy(true); setMessage("");
+    try {
+      await finishVisualEdit();
+      await enqueueDraft(contentRef.current);
+      if (localPreview) {
+        window.localStorage.setItem(LOCAL_PREVIEW_KEY + "-published", JSON.stringify(contentRef.current));
+        setMessage("Published in local preview only.");
+      } else {
+        await cmsAction("publish");
+        setMessage("Homepage published.");
+      }
+      showBackofficeToast(localPreview ? "Local preview published." : "Homepage published.", "success");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Publish failed.";
+      setMessage(message); showBackofficeToast(message, "error");
+    } finally { setBusy(false); }
+  }
+
+  async function restoreRevision(id: number) {
+    if (!window.confirm("Replace the current draft with this revision? The live website will remain unchanged.")) return;
+    setBusy(true);
+    try {
+      await finishVisualEdit();
+      await draftQueue.current;
+      const result = await cmsAction("restore", undefined, id);
+      const normalized = normalizeHomeContent(result.content);
+      persistedDraft.current = JSON.stringify(normalized);
+      setSavedSnapshot(persistedDraft.current);
+      contentRef.current = normalized;
+      setContent(normalized);
+      setDraftStatus("Draft restored");
+      showBackofficeToast("Revision restored to draft. Publish when ready.", "success");
+    } catch (error) {
+      showBackofficeToast(error instanceof Error ? error.message : "Restore failed.", "error");
+    } finally { setBusy(false); }
+  }
   function uploadPhoto(file: File | undefined, area: PhotoArea, index?: number) {
     if (!file) return;
     setPendingCrop({ file, area, index });
@@ -405,8 +483,8 @@ export default function BackofficePanel() {
       setContent(next);
       visualFrame.current?.contentWindow?.postMessage({ type: "weskos-admin-preview", content: next }, window.location.origin);
       suppressDraftToast.current = false;
-      setMessage(localPreview ? "Photo added to local preview. Save homepage to keep it in this browser." : "Photo updated. Save homepage to publish your changes.");
-      showBackofficeToast(localPreview ? "Photo added to the local draft." : "Photo uploaded. Save the homepage to publish it.", "success");
+      setMessage(localPreview ? "Photo added to local preview. Save draft to keep it in this browser." : "Photo updated. Publish when ready.");
+      showBackofficeToast(localPreview ? "Photo added to the local draft." : "Photo uploaded. Publish when ready.", "success");
     } catch (error) {
       suppressDraftToast.current = false;
       const errorText = error instanceof Error ? error.message : "Upload failed. Check your storage settings.";
@@ -451,8 +529,8 @@ export default function BackofficePanel() {
       setContent(updatedContent);
       visualFrame.current?.contentWindow?.postMessage({ type: "weskos-admin-preview", content: updatedContent }, window.location.origin);
       suppressDraftToast.current = false;
-      setMessage(localPreview ? `${label} added to the local draft. Save homepage to keep it in this browser.` : `${label} uploaded. Save homepage to publish it.`);
-      showBackofficeToast(localPreview ? `${label} added to the local draft.` : `${label} uploaded with a transparent background. Save homepage to publish it.`, "success");
+      setMessage(localPreview ? `${label} added to the local draft. Save draft to keep it in this browser.` : `${label} uploaded. Publish when ready.`);
+      showBackofficeToast(localPreview ? `${label} added to the local draft.` : `${label} uploaded with a transparent background. Publish when ready.`, "success");
     } catch (error) {
       suppressDraftToast.current = false;
       const errorText = error instanceof Error ? error.message : "Logo upload failed.";
@@ -475,8 +553,8 @@ export default function BackofficePanel() {
     } else if (area === "apparel" || area === "surfGoods" || area === "manifesto" || area === "storefront") {
       suppressDraftToast.current = true; updatePhoto(area, ""); suppressDraftToast.current = false;
     }
-    setMessage("Photo removed from the homepage draft. Save homepage to publish your changes.");
-    showBackofficeToast("Photo removed from the homepage draft. Save homepage to publish it.", "info");
+    setMessage("Photo removed from the homepage draft. Publish when ready.");
+    showBackofficeToast("Photo removed from the homepage draft. Publish when ready.", "info");
   };
   const updateService = (index: number, field: "category" | "title" | "description", value: string) => { notifyDraftEdit(); setMessage(""); setContent((current) => ({ ...current, services: current.services.map((service, i) => i === index ? { ...service, [field]: value } : service) })); };
   const updateCopy = <K extends CopyTextKey>(field: K, value: HomeContent["copy"][K]) => { notifyDraftEdit(); setMessage(""); setContent((current) => ({ ...current, copy: { ...current.copy, [field]: value } })); };
@@ -491,7 +569,7 @@ export default function BackofficePanel() {
     suppressDraftToast.current = true;
     if (area === "hero") update("heroImages", photos); else updatePhoto(area, photos);
     suppressDraftToast.current = false;
-    showBackofficeToast("Photo order updated in the homepage draft. Save homepage to publish it.", "info");
+    showBackofficeToast("Photo order updated in the homepage draft. Publish when ready.", "info");
   };
 
   const copyFieldGroups: { title: string; fields: [CopyTextKey, string][] }[] = [
@@ -574,7 +652,7 @@ export default function BackofficePanel() {
     return () => window.removeEventListener("message", receiveVisualEdit);
   }, [content, localPreview, status, previewPath]);
 
-  if (status !== "admin") return <main className="backoffice-shell"><div className="backoffice-loading">Checking your backoffice session…</div></main>;
+  if (status !== "admin") return <main className="backoffice-shell"><div className="backoffice-loading" role="status">{status === "not-admin" && message ? <><p>{message}</p><button type="button" onClick={() => { setStatus("checking"); void loadContent().catch(() => { setStatus("not-admin"); setMessage("Could not reconnect to CMS drafts."); }); }}>Retry loading draft</button></> : "Checking your backoffice session…"}</div></main>;
 
   return <main className="backoffice-app"><aside className="admin-sidebar"><a href="/" className="admin-brand">← View website</a><img src="/images/weskos-logo.webp" alt="Weskos"/><p>BACKOFFICE</p><div className="admin-role-badge"><small>LOGGED IN AS</small><strong>{localPreview ? "Local preview" : officeSession ? "Admin Weskos" : "Dev"}</strong></div><nav aria-label="Backoffice navigation"><button type="button" className="admin-nav-active" onClick={() => { setEditorMode("manual"); setActiveTab("hero"); }}>⌂ &nbsp; Homepage</button>{!officeSession && <a href="/backoffice/dev">⚙ &nbsp; Dev panel</a>}<a href="/backoffice/account">♙ &nbsp; Account settings</a><a href="/#services">↗ &nbsp; View services</a></nav><div className="admin-sidebar-bottom">{localPreview ? <a href="/">Exit preview</a> : <button onClick={() => void signOut()}>Sign out</button>}</div></aside>
     <section className={`admin-main ${editorMode === "visual" ? "admin-main-visual" : ""}`}><div className="admin-topbar"><div><p className="eyebrow">CONTENT MANAGEMENT</p><h1>Homepage editor</h1><p>Update the first impression your visitors see.</p></div></div>
@@ -653,7 +731,15 @@ export default function BackofficePanel() {
         <div className={`visual-frame-wrap visual-frame-${previewMode}`}><iframe ref={visualFrame} src={previewPath} title="Visual website editor" onLoad={sendPreviewDraft}/></div>
       </section>
     </div>}
-    <div className="admin-savebar"><p role="status">{message || (visualTextEditing ? "Editing text. Press Enter or click outside to apply." : isDirty ? "Unsaved changes" : "All changes saved.")}</p><button className="admin-button" onClick={saveContent} disabled={busy || (!isDirty && !visualTextEditing)}>{busy ? "Saving…" : "Save homepage"}</button></div>
+    <section className="admin-editor cms-history">
+      <div className="editor-title"><span>07</span><div><h2>Publishing & history</h2><p>Drafts autosave privately. Publish to update the public website.</p></div></div>
+      {localPreview ? <p>Revision history is available with Supabase.</p> : history.length ? <ul>{history.map((revision) => <li key={revision.id}><span>{new Date(revision.published_at).toLocaleString()} · {revision.published_by || "Unknown"}</span><button type="button" disabled={busy || conflict} onClick={() => void restoreRevision(revision.id)}>Restore to draft</button></li>)}</ul> : <p>No published revisions yet.</p>}
+    </section>
+    <div className="admin-savebar"><p role="status">{visualTextEditing ? "Editing text…" : message || draftStatus}</p><div className="cms-save-actions">
+      {conflict && <button type="button" onClick={() => { if (window.confirm("Discard this unsaved draft and reload the server version?")) void loadContent(); }}>Reload server draft</button>}
+      <button type="button" onClick={saveContent} disabled={busy || conflict || (!isDirty && !visualTextEditing)}>Save draft</button>
+      <button className="admin-button" onClick={publishContent} disabled={busy || conflict}>{busy ? "Working…" : "Publish"}</button>
+    </div></div>
     {pendingCrop && <PhotoCropDialog file={pendingCrop.file} area={pendingCrop.area} pageRatio={pendingCrop.ratio} onCancel={() => setPendingCrop(null)} onConfirm={(croppedFile) => { const { area, index, path, field } = pendingCrop; setPendingCrop(null); if (area === "logo" || area === "footerLogo") void saveLogo(croppedFile, area); else if (area === "pageImage") { if (path && field) void savePhoto(croppedFile, area, undefined, { path, field }); } else void savePhoto(croppedFile, area, index); }}/>}
     </section></main>;
 }
