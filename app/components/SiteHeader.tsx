@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { DEFAULT_HOME_CONTENT, logoImageSource, type HomeContent } from "@/lib/home-content";
 import { instagramUrl, whatsappUrl } from "@/lib/contact-links";
-import { usePageHomeContent } from "@/app/components/PageContent";
+import { usePageHomeContent, usePageContentReady } from "@/app/components/PageContent";
 
 const serviceRoutes = ["/services/company-formation", "/services/business-permits", "/services/visa-immigration", "/services/property-due-diligence", "/services/property-acquisition", "/services/legal-consulting"];
 
@@ -17,6 +17,7 @@ function Icon({ name }: { name: "whatsapp" | "instagram" | "mail" | "moon" | "su
 
 export default function SiteHeader({ content: suppliedContent }: { content?: HomeContent }) {
   const sharedContent = usePageHomeContent();
+  const sharedReady = usePageContentReady();
   const content = suppliedContent ?? sharedContent ?? DEFAULT_HOME_CONTENT;
   const [dark, setDark] = useState(false);
   const whatsapp = whatsappUrl(content.contact.phone);
@@ -38,7 +39,7 @@ export default function SiteHeader({ content: suppliedContent }: { content?: Hom
   }
 
   return <header className="site-header">
-    <div className="site-brand-edit-wrap"><a href="/#home" className="site-brand" aria-label={content.copy.homeAriaLabel}><img className="site-logo-custom" src={logoImageSource(content.logo)} alt={content.copy.homeAriaLabel} data-cms-image-area="logo" data-cms-image-index="0"/></a></div>
+    <div className="site-brand-edit-wrap"><a href="/#home" className="site-brand" aria-label={content.copy.homeAriaLabel}>{(suppliedContent || sharedReady) && <img className="site-logo-custom" src={logoImageSource(content.logo)} alt={content.copy.homeAriaLabel} data-cms-image-area="logo" data-cms-image-index="0"/>}</a></div>
     <nav className="main-nav" aria-label={content.copy.navAriaLabel}>
       <a className="nav-link" href="/#home"><span data-cms-field="copy.navHome">{content.copy.navHome}</span></a>
       <div className="nav-dropdown services-dropdown"><a className="nav-link" href="/#services" aria-haspopup="true"><span data-cms-field="copy.navServices">{content.copy.navServices}</span></a><div className="nav-menu" aria-label={content.copy.servicesMenuAriaLabel}>{content.services.map((service, index) => <a key={service.title} href={serviceRoutes[index]}><span data-cms-field={"services[" + index + "].title"}>{service.title}</span></a>)}</div></div>

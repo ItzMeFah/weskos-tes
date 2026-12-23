@@ -6,25 +6,31 @@ import type { HomeContent } from "@/lib/home-content";
 import { DEFAULT_HOME_CONTENT, normalizeHomeContent } from "@/lib/home-content";
 import { previewDestination } from "@/lib/visual-navigation";
 
-const PageTextContext = createContext<{ path: string; text: HomeContent["pageText"]; home: HomeContent }>({ path: "", text: {}, home: DEFAULT_HOME_CONTENT });
+const PageTextContext = createContext<{ path: string; text: HomeContent["pageText"]; home: HomeContent; ready: boolean }>({ path: "", text: {}, home: DEFAULT_HOME_CONTENT, ready: false });
 export function usePageHomeContent() { return useContext(PageTextContext).home; }
+export function usePageContentReady() { return useContext(PageTextContext).ready; }
 
 export function PageContentProvider({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [text, setText] = useState<HomeContent["pageText"]>({});
   const [home, setHome] = useState(DEFAULT_HOME_CONTENT);
+  const [ready, setReady] = useState(false);
   const latest = useRef(text);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (!params.has("admin-preview")) {
       void fetch("/api/home-content", { cache: "no-store" }).then((response) => response.ok ? response.json() : null)
-        .then((data) => { if (data?.content) { const content = normalizeHomeContent(data.content); setHome(content); latest.current = content.pageText; setText(latest.current); } }).catch(() => {});
+        .then((data) => {
+          if (!data) return;
+          if (data.content) { const content = normalizeHomeContent(data.content); setHome(content); latest.current = content.pageText; setText(latest.current); }
+          setReady(true);
+        }).catch(() => {});
       return;
     }
     const receive = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== window.parent || event.data?.type !== "weskos-admin-preview") return;
       latest.current = event.data.content?.pageText ?? {};
-      if (event.data.content) setHome(event.data.content as HomeContent);
+      if (event.data.content) { setHome(event.data.content as HomeContent); setReady(true); }
       setText(latest.current);
     };
     window.addEventListener("message", receive);
@@ -135,7 +141,7 @@ export function PageContentProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("keydown", key); window.removeEventListener("message", flush); window.removeEventListener("scroll", finishOnScroll, true);
     };
   }, [path]);
-  return <PageTextContext.Provider value={{ path, text, home }}>{children}</PageTextContext.Provider>;
+  return <PageTextContext.Provider value={{ path, text, home, ready }}>{children}</PageTextContext.Provider>;
 }
 
 export function PageText({ id, children }: { id: string; children: string }) {
