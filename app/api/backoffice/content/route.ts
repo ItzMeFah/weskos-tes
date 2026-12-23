@@ -1,4 +1,5 @@
 import { addAudit, getActor, getBackofficeDb, jsonError } from "@/lib/backoffice-server";
+import { changedPaths } from "@/lib/cms-diff";
 
 async function action(request: Request, operation: "get" | "save" | "publish" | "restore", body: { content?: unknown; version?: unknown; revision?: unknown } = {}) {
   const actor = await getActor(request);
@@ -7,6 +8,11 @@ async function action(request: Request, operation: "get" | "save" | "publish" | 
   if (operation === "save" && (!body.content || typeof body.content !== "object" || Array.isArray(body.content))) return jsonError("Invalid draft.");
   if (operation === "restore" && (!Number.isSafeInteger(body.revision) || Number(body.revision) < 1)) return jsonError("Invalid revision.");
   try {
+    let previous: unknown;
+    if (operation === "save") {
+      const { data: draft } = await getBackofficeDb().from("cms_drafts").select("content").eq("id", "home").maybeSingle();
+      previous = draft?.content;
+    }
     const { data, error } = await getBackofficeDb().rpc("cms_home_action", {
       p_action: operation, p_content: operation === "save" ? body.content : null,
       p_version: operation === "get" ? null : body.version,
@@ -14,7 +20,8 @@ async function action(request: Request, operation: "get" | "save" | "publish" | 
     });
     if (error) return jsonError("Could not access CMS drafts. Check the cms-drafts.sql migration. " + error.message, 500);
     if (data?.conflict) return jsonError("Draft changed in another session. Reload to review before saving.", 409);
-    if (operation === "publish" || operation === "restore") await addAudit(actor, "homepage_" + operation, { revision: body.revision ?? null });
+    if (operation === "save") await addAudit(actor, "homepage_draft_saved", { version: data?.version, fields: changedPaths(previous, body.content) });
+    if (operation === "publish" || operation === "restore") await addAudit(actor, "homepage_" + operation, { revision: body.revision ?? null, version: data?.version });
     return Response.json(data, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return jsonError(error instanceof Error ? error.message : "CMS request failed.", 500);

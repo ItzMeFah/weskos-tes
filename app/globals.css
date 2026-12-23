@@ -273,3 +273,13 @@ html[data-visual-edit="true"] [data-cms-image-area].cms-drop-target{outline-colo
 .visual-frame-mobile{padding:12px;overflow:auto}
 .visual-frame-mobile iframe{width:390px;max-width:100%;height:calc(100vh - 270px);min-height:560px;flex:none;border:8px solid #172326;border-radius:18px}
 @media(max-width:760px){.admin-main-visual{padding:28px 16px 110px}.visual-editor-shell{grid-template-columns:1fr}.visual-section-panel{position:static;max-height:none}.visual-section-list{grid-template-columns:repeat(2,minmax(0,1fr))}.visual-frame-wrap{height:72vh;min-height:540px}.visual-frame-wrap iframe{height:100%;min-height:540px}.visual-frame-mobile iframe{height:72vh;min-height:540px}}
+
+.cms-library summary{cursor:pointer;font-size:18px;font-weight:700}
+.cms-library select{display:block;margin:8px 0 16px;padding:10px;max-width:100%}
+.cms-library-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:12px;margin:12px 0}
+.cms-library-grid>div{display:grid;gap:5px}
+.cms-library-grid img{width:100%;height:90px;object-fit:contain;background:#ecece5}
+.cms-library button,.cms-comparison button{cursor:pointer;padding:8px;border:1px solid #c8ccc1;background:white}
+.cms-history li{flex-wrap:wrap}
+.cms-comparison code{overflow-wrap:anywhere;white-space:pre-wrap}
+.cms-comparison li{display:block}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { changedPaths, valueAtPath } from "@/lib/cms-diff";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { showBackofficeToast } from "@/lib/backoffice-toast";
@@ -9,6 +10,7 @@ import { DEFAULT_HOME_CONTENT, HOME_CONTENT_KEY, normalizeHomeContent, type Home
 
 type AdminStatus = "checking" | "not-configured" | "signed-out" | "admin" | "not-admin";
 type Revision = { id: number; published_at: string; published_by: string | null };
+type LibraryFile = { name: string; path: string; url: string };
 type CmsResult = { content: Partial<HomeContent>; version: number; history: Revision[]; error?: string };
 type EditorTab = "hero" | "photos" | "copy" | "story" | "services" | "contact";
 type CopyTextKey = Exclude<keyof HomeContent["copy"], "manifestoStamp">;
@@ -237,6 +239,12 @@ export default function BackofficePanel() {
   const persistedDraft = useRef("");
   const draftQueue = useRef<Promise<void>>(Promise.resolve());
   const [history, setHistory] = useState<Revision[]>([]);
+  const [library, setLibrary] = useState<LibraryFile[]>([]);
+  const [libraryOffset, setLibraryOffset] = useState<number | null>(null);
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const [libraryBusy, setLibraryBusy] = useState(false);
+  const [libraryTarget, setLibraryTarget] = useState("hero:add");
+  const [comparison, setComparison] = useState<{ id: number; before: unknown; after: unknown } | null>(null);
   const [draftStatus, setDraftStatus] = useState("Loading draft…");
   const [conflict, setConflict] = useState(false);
   contentRef.current = content;
@@ -424,6 +432,49 @@ export default function BackofficePanel() {
       const message = error instanceof Error ? error.message : "Publish failed.";
       setMessage(message); showBackofficeToast(message, "error");
     } finally { setBusy(false); }
+  }
+
+  async function loadLibrary(offset = 0) {
+    if (localPreview || libraryBusy) return;
+    setLibraryBusy(true);
+    try {
+      const response = await authorizedFetch("/api/backoffice/media/library?offset=" + offset);
+      const result = await response.json() as { files?: LibraryFile[]; nextOffset?: number | null; error?: string };
+      if (!response.ok || !result.files) throw new Error(result.error || "Could not load media library.");
+      const files = result.files;
+      setLibrary(current => offset ? [...current, ...files] : files);
+      setLibraryOffset(result.nextOffset ?? null);
+      setLibraryLoaded(true);
+    } catch (error) {
+      showBackofficeToast(error instanceof Error ? error.message : "Could not load media library.", "error");
+    } finally { setLibraryBusy(false); }
+  }
+
+  function useLibraryPhoto(url: string) {
+    const [area, position] = libraryTarget.split(":");
+    const current = contentRef.current;
+    const changeList = (list: string[]) => position === "add" ? [...list, url] : list.map((item, i) => i === Number(position) ? url : item);
+    let next: HomeContent;
+    if (area === "hero") next = { ...current, heroImages: changeList(current.heroImages) };
+    else if (area === "gallery" || area === "coastAndLocation") next = { ...current, photos: { ...current.photos, [area]: changeList(current.photos[area]) } };
+    else if (area === "apparel" || area === "surfGoods" || area === "manifesto" || area === "storefront" || area === "boardArtwork") next = { ...current, photos: { ...current.photos, [area]: url } };
+    else return;
+    notifyDraftEdit();
+    contentRef.current = next;
+    setContent(next);
+    visualFrame.current?.contentWindow?.postMessage({ type: "weskos-admin-preview", content: next }, window.location.origin);
+    showBackofficeToast("Photo added to draft. Publish when ready.", "success");
+  }
+
+  async function compareRevision(id: number) {
+    try {
+      const response = await authorizedFetch("/api/backoffice/content/revision?id=" + id);
+      const result = await response.json() as { revision?: { content: unknown }; live?: unknown; error?: string };
+      if (!response.ok || !result.revision) throw new Error(result.error || "Could not compare revision.");
+      setComparison({ id, before: result.revision.content, after: result.live });
+    } catch (error) {
+      showBackofficeToast(error instanceof Error ? error.message : "Could not compare revision.", "error");
+    }
   }
 
   async function restoreRevision(id: number) {
@@ -731,9 +782,32 @@ export default function BackofficePanel() {
         <div className={`visual-frame-wrap visual-frame-${previewMode}`}><iframe ref={visualFrame} src={previewPath} title="Visual website editor" onLoad={sendPreviewDraft}/></div>
       </section>
     </div>}
+    <section className="admin-editor cms-library">
+      <details onToggle={event => { if (event.currentTarget.open && !libraryLoaded && !localPreview) void loadLibrary(); }}>
+        <summary>Media library</summary>
+        <p>Reuse uploaded photos from Supabase Storage in the homepage draft.</p>
+        {localPreview ? <p>Storage is unavailable in local preview.</p> : <>
+          <label>Place photo in<select value={libraryTarget} onChange={event => setLibraryTarget(event.target.value)}>
+            <optgroup label="Hero"><option value="hero:add">Add to hero</option>{content.heroImages.map((_, i) => <option key={i} value={"hero:" + i}>Replace hero {i + 1}</option>)}</optgroup>
+            <optgroup label="Photo story"><option value="gallery:add">Add to gallery</option>{content.photos.gallery.map((_, i) => <option key={i} value={"gallery:" + i}>Replace gallery {i + 1}</option>)}</optgroup>
+            <optgroup label="Coast & location"><option value="coastAndLocation:add">Add photo</option>{content.photos.coastAndLocation.map((_, i) => <option key={i} value={"coastAndLocation:" + i}>Replace photo {i + 1}</option>)}</optgroup>
+            <optgroup label="Other images">{(["apparel", "surfGoods", "manifesto", "storefront", "boardArtwork"] as const).map(key => <option key={key} value={key}>{key}</option>)}</optgroup>
+          </select></label>
+          <div className="cms-library-grid">{library.map(file => <div key={file.path}><img src={file.url} alt={file.name} loading="lazy"/><button type="button" onClick={() => useLibraryPhoto(file.url)}>Use photo</button></div>)}</div>
+          {libraryLoaded && !library.length && <p>No uploaded photos yet.</p>}
+          {!libraryLoaded && !libraryBusy && <button type="button" onClick={() => void loadLibrary()}>Retry</button>}
+          {libraryOffset !== null && <button type="button" disabled={libraryBusy} onClick={() => void loadLibrary(libraryOffset)}>Load more</button>}
+          {libraryBusy && <p>Loading photos…</p>}
+        </>}
+      </details>
+    </section>
     <section className="admin-editor cms-history">
       <div className="editor-title"><span>07</span><div><h2>Publishing & history</h2><p>Drafts autosave privately. Publish to update the public website.</p></div></div>
-      {localPreview ? <p>Revision history is available with Supabase.</p> : history.length ? <ul>{history.map((revision) => <li key={revision.id}><span>{new Date(revision.published_at).toLocaleString()} · {revision.published_by || "Unknown"}</span><button type="button" disabled={busy || conflict} onClick={() => void restoreRevision(revision.id)}>Restore to draft</button></li>)}</ul> : <p>No published revisions yet.</p>}
+      {localPreview ? <p>Revision history is available with Supabase.</p> : history.length ? <ul>{history.map((revision) => <li key={revision.id}><span>{new Date(revision.published_at).toLocaleString()} · {revision.published_by || "Unknown"}</span><button type="button" onClick={() => void compareRevision(revision.id)}>Compare with live</button><button type="button" disabled={busy || conflict} onClick={() => void restoreRevision(revision.id)}>Restore to draft</button></li>)}</ul> : <p>No published revisions yet.</p>}
+      {comparison && <div className="cms-comparison"><h3>Revision {comparison.id} vs live</h3>
+        <button type="button" onClick={() => setComparison(null)}>Close comparison</button>
+        {changedPaths(comparison.before, comparison.after).length ? <ul>{changedPaths(comparison.before, comparison.after).map(path => <li key={path}><strong>{path}</strong><div>Revision <code>{JSON.stringify(valueAtPath(comparison.before, path))?.slice(0, 300) ?? "—"}</code></div><div>Live <code>{JSON.stringify(valueAtPath(comparison.after, path))?.slice(0, 300) ?? "—"}</code></div></li>)}</ul> : <p>No differences.</p>}
+      </div>}
     </section>
     <div className="admin-savebar"><p role="status">{visualTextEditing ? "Editing text…" : message || draftStatus}</p><div className="cms-save-actions">
       {conflict && <button type="button" onClick={() => { if (window.confirm("Discard this unsaved draft and reload the server version?")) void loadContent(); }}>Reload server draft</button>}

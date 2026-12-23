@@ -11,6 +11,6 @@ export default function InsightsFrame({ eyebrow, title, intro, children }: { eye
       <p><PageText id="intro">{intro}</PageText></p>
     </header>
     {children}
-    <footer className="insights-footer"><a href="/">← Weskos Legal Co.</a><a href="/insights/product">Product</a><a href="/insights/surf">Surf</a></footer>
+    <footer className="insights-footer"><a href="/"><PageText id="footerHome">← Weskos Legal Co.</PageText></a><a href="/insights/product"><PageText id="footerProduct">Product</PageText></a><a href="/insights/surf"><PageText id="footerSurf">Surf</PageText></a></footer>
   </main>;
 }

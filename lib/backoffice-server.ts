@@ -104,8 +104,12 @@ export function verifyPassword(password: string, stored: string) {
 }
 
 export async function addAudit(actor: BackofficeActor, action: string, details: Record<string, unknown> = {}) {
-  const { error } = await getBackofficeDb().from("backoffice_audit").insert({ actor_role: actor.role, actor_id: actor.id, actor_username: actor.username, action, details });
-  if (error) console.error("Backoffice audit write failed:", error.message);
+  try {
+    const { error } = await getBackofficeDb().from("backoffice_audit").insert({ actor_role: actor.role, actor_id: actor.id, actor_username: actor.username, action, details });
+    if (error) console.error("Backoffice audit write failed:", error.message);
+  } catch {
+    console.error("Backoffice audit write failed.");
+  }
 }
 
 export function jsonError(message: string, status = 400) {
