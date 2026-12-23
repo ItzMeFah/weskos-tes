@@ -283,3 +283,7 @@ html[data-visual-edit="true"] [data-cms-image-area].cms-drop-target{outline-colo
 .cms-history li{flex-wrap:wrap}
 .cms-comparison code{overflow-wrap:anywhere;white-space:pre-wrap}
 .cms-comparison li{display:block}
+
+.admin-sidebar .backoffice-logo{display:block;position:relative;width:132px;height:32px;margin:38px 0 23px}
+.backoffice-logo img{display:block;width:100%;height:100%;object-fit:contain;object-position:left center;filter:brightness(0) invert(1)}
+@media(max-width:560px){.admin-sidebar .backoffice-logo{width:110px;height:27px;margin:0}}

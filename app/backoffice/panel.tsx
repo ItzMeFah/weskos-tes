@@ -1,5 +1,7 @@
 "use client";
 
+import BackofficeLogo from "@/app/components/BackofficeLogo";
+
 import { useEffect, useRef, useState } from "react";
 import { changedPaths, valueAtPath } from "@/lib/cms-diff";
 import { useRouter } from "next/navigation";
@@ -705,7 +707,7 @@ export default function BackofficePanel() {
 
   if (status !== "admin") return <main className="backoffice-shell"><div className="backoffice-loading" role="status">{status === "not-admin" && message ? <><p>{message}</p><button type="button" onClick={() => { setStatus("checking"); void loadContent().catch(() => { setStatus("not-admin"); setMessage("Could not reconnect to CMS drafts."); }); }}>Retry loading draft</button></> : "Checking your backoffice session…"}</div></main>;
 
-  return <main className="backoffice-app"><aside className="admin-sidebar"><a href="/" className="admin-brand">← View website</a><img src="/images/weskos-logo.webp" alt="Weskos"/><p>BACKOFFICE</p><div className="admin-role-badge"><small>LOGGED IN AS</small><strong>{localPreview ? "Local preview" : officeSession ? "Admin Weskos" : "Dev"}</strong></div><nav aria-label="Backoffice navigation"><button type="button" className="admin-nav-active" onClick={() => { setEditorMode("manual"); setActiveTab("hero"); }}>⌂ &nbsp; Homepage</button>{!officeSession && <a href="/backoffice/dev">⚙ &nbsp; Dev panel</a>}<a href="/backoffice/account">♙ &nbsp; Account settings</a><a href="/#services">↗ &nbsp; View services</a></nav><div className="admin-sidebar-bottom">{localPreview ? <a href="/">Exit preview</a> : <button onClick={() => void signOut()}>Sign out</button>}</div></aside>
+  return <main className="backoffice-app"><aside className="admin-sidebar"><a href="/" className="admin-brand">← View website</a><BackofficeLogo /><p>BACKOFFICE</p><div className="admin-role-badge"><small>LOGGED IN AS</small><strong>{localPreview ? "Local preview" : officeSession ? "Admin Weskos" : "Dev"}</strong></div><nav aria-label="Backoffice navigation"><button type="button" className="admin-nav-active" onClick={() => { setEditorMode("manual"); setActiveTab("hero"); }}>⌂ &nbsp; Homepage</button>{!officeSession && <a href="/backoffice/dev">⚙ &nbsp; Dev panel</a>}<a href="/backoffice/account">♙ &nbsp; Account settings</a><a href="/#services">↗ &nbsp; View services</a></nav><div className="admin-sidebar-bottom">{localPreview ? <a href="/">Exit preview</a> : <button onClick={() => void signOut()}>Sign out</button>}</div></aside>
     <section className={`admin-main ${editorMode === "visual" ? "admin-main-visual" : ""}`}><div className="admin-topbar"><div><p className="eyebrow">CONTENT MANAGEMENT</p><h1>Homepage editor</h1><p>Update the first impression your visitors see.</p></div></div>
     <div className="admin-editor-modes" role="group" aria-label="Editing mode"><button type="button" className={editorMode === "manual" ? "is-active" : ""} aria-pressed={editorMode === "manual"} onClick={() => setEditorMode("manual")}>Manual</button><button type="button" className={editorMode === "visual" ? "is-active" : ""} aria-pressed={editorMode === "visual"} onClick={() => setEditorMode("visual")}>Visual</button></div>
     {localPreview && <p className="local-preview-note">Local preview: edits are saved only in this browser. Supabase and live website are untouched.</p>}
